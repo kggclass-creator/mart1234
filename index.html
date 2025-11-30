@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🛒 마트 탈출: 장애물을 옮겨라! (평면도형 이동)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React 및 ReactDOM CDN -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <!-- Babel CDN (JSX를 브라우저에서 변환하기 위해 사용) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js" crossorigin></script>
+    <!-- Lucide React 아이콘 대체 (SVG로 인라인 정의) -->
+    <script type="text/babel">
+        // Lucide React 아이콘들을 인라인 SVG 컴포넌트로 대체
+        const Icon = ({ children, size = 24, className = "" }) => (
+            <svg 
+                xmlns="http://www.w3.org/2000/svg" 
+                width={size} 
+                height={size} 
+                viewBox="0 0 24 24" 
+                fill="none" 
+                stroke="currentColor" 
+                strokeWidth="2" 
+                strokeLinecap="round" 
+                strokeLinejoin="round" 
+                className={className}
+            >
+                {children}
+            </svg>
+        );
+
+        const Trophy = (props) => (
+            <Icon {...props}>
+                <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                <path d="M4 22h16"></path>
+                <path d="M10 14.66V17c0 .55-.45 1-1 1h-1c-.55 0-1-.45-1-1v-2.34"></path>
+                <path d="M15 14.66V17c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-2.34"></path>
+                <path d="M8 18h8"></path>
+                <path d="M12 21v-3"></path>
+                <path d="M18 9a6 6 0 0 0-12 0v2c0 2 0 3 2 3h8c2 0 2-1 2-3V9Z"></path>
+            </Icon>
+        );
+        const RotateCcw = (props) => (
+            <Icon {...props}>
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-1.76.28"></path>
+                <path d="M2.2 6.6l.8-.8"></path>
+                <path d="M5 2.5v4h4"></path>
+                <path d="M3 12v3h3"></path>
+                <path d="M18 9a9 9 0 0 0-4.13-1.89"></path>
+                <path d="M2.2 17.4l.8.8"></path>
+            </Icon>
+        );
+        const ArrowUp = (props) => (
+            <Icon {...props}>
+                <path d="m12 19-7-7 7-7 7 7-7 7z"></path>
+            </Icon>
+        );
+        const ArrowDown = (props) => (
+            <Icon {...props}>
+                <path d="m12 5 7 7-7 7-7-7 7-7z"></path>
+            </Icon>
+        );
+        const ArrowLeft = (props) => (
+            <Icon {...props}>
+                <path d="M19 12H5"></path>
+                <polyline points="12 19 5 12 12 5"></polyline>
+            </Icon>
+        );
+        const ArrowRight = (props) => (
+            <Icon {...props}>
+                <path d="M5 12h14"></path>
+                <polyline points="12 5 19 12 12 19"></polyline>
+            </Icon>
+        );
+        const Play = (props) => (
+            <Icon {...props} stroke="none">
+                <polygon points="5 3 19 12 5 21 5 3" fill={props.fill || "currentColor"}></polygon>
+            </Icon>
+        );
+        const CheckCircle = (props) => (
+            <Icon {...props}>
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14 9 11"></polyline>
+            </Icon>
+        );
+        const Clock = (props) => (
+            <Icon {...props}>
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+            </Icon>
+        );
+    </script>
+</head>
+<body class="bg-amber-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useRef } = React;
+
+        // --- 타입 정의 ---
+        // TypeScript 타입을 JavaScript 주석으로 변환
+        /* type Block = {
+          id: number;
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          type: 'player' | 'obstacle';
+          color: string;
+        };
+
+        type LevelData = {
+          blocks: Block[];
+          exitRow: number; // 탈출구가 있는 행 (0~5)
+        };
+
+        type StageResult = {
+          stage: number;
+          time: number; // 초 단위
+        };
+        */
+
+        // --- 상수 데이터 ---
+        const GRID_SIZE = 6;
+        const CELL_SIZE = 60; // 렌더링용 기본 픽셀 단위 (반응형으로 조정됨)
+
+        // 레벨 디자인 (1~10단계)
+        const LEVELS = [
+          // Level 1: 아주 쉬움. 앞에 장애물 하나.
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 3, y: 2, w: 1, h: 2, type: 'obstacle', color: 'bg-yellow-400' },
+            ]
+          },
+          // Level 2: 위아래로 비켜주기
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 3, y: 1, w: 1, h: 3, type: 'obstacle', color: 'bg-blue-400' },
+              { id: 2, x: 4, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-green-400' },
+            ]
+          },
+          // Level 3: 가로 막기
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 0, w: 1, h: 3, type: 'obstacle', color: 'bg-purple-400' },
+              { id: 2, x: 3, y: 3, w: 3, h: 1, type: 'obstacle', color: 'bg-orange-400' },
+            ]
+          },
+          // Level 4: 복잡해지는 길
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 1, w: 2, h: 2, type: 'obstacle', color: 'bg-indigo-400' }, // 2x2 큰 짐
+              { id: 2, x: 4, y: 3, w: 1, h: 2, type: 'obstacle', color: 'bg-yellow-400' },
+            ]
+          },
+          // Level 5: 좁은 통로
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 0, w: 1, h: 4, type: 'obstacle', color: 'bg-slate-400' }, // 긴 벽
+              { id: 2, x: 4, y: 1, w: 2, h: 1, type: 'obstacle', color: 'bg-green-400' },
+              { id: 3, x: 3, y: 4, w: 2, h: 1, type: 'obstacle', color: 'bg-pink-400' },
+            ]
+          },
+          // Level 6: 꽉 찬 방
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-blue-300' },
+              { id: 2, x: 3, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-blue-300' },
+              { id: 3, x: 4, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-blue-300' },
+              { id: 4, x: 2, y: 1, w: 3, h: 1, type: 'obstacle', color: 'bg-orange-400' },
+              { id: 5, x: 2, y: 3, w: 3, h: 1, type: 'obstacle', color: 'bg-orange-400' },
+            ]
+          },
+          // Level 7: 미로
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 0, w: 1, h: 2, type: 'obstacle', color: 'bg-teal-400' },
+              { id: 2, x: 3, y: 1, w: 1, h: 2, type: 'obstacle', color: 'bg-teal-400' },
+              { id: 3, x: 4, y: 2, w: 1, h: 2, type: 'obstacle', color: 'bg-teal-400' },
+              { id: 4, x: 5, y: 0, w: 1, h: 3, type: 'obstacle', color: 'bg-gray-400' },
+            ]
+          },
+           // Level 8: 큰 짐들
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 1, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 0, y: 0, w: 2, h: 2, type: 'obstacle', color: 'bg-purple-500' },
+              { id: 2, x: 4, y: 0, w: 2, h: 2, type: 'obstacle', color: 'bg-purple-500' },
+              { id: 3, x: 0, y: 4, w: 2, h: 2, type: 'obstacle', color: 'bg-purple-500' },
+              { id: 4, x: 4, y: 4, w: 2, h: 2, type: 'obstacle', color: 'bg-purple-500' },
+              { id: 5, x: 3, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-yellow-300' },
+            ]
+          },
+          // Level 9: 탈출구 봉쇄
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 5, y: 0, w: 1, h: 2, type: 'obstacle', color: 'bg-red-300' },
+              { id: 2, x: 5, y: 3, w: 1, h: 3, type: 'obstacle', color: 'bg-red-300' },
+              { id: 3, x: 4, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-blue-500' }, // 키스톤
+              { id: 4, x: 2, y: 1, w: 2, h: 3, type: 'obstacle', color: 'bg-green-200' },
+            ]
+          },
+          // Level 10: 마지막 관문 (꽉 참)
+          {
+            exitRow: 2,
+            blocks: [
+              { id: 0, x: 0, y: 2, w: 1, h: 1, type: 'player', color: 'bg-red-500' }, // 1x1 카트
+              { id: 1, x: 2, y: 0, w: 2, h: 2, type: 'obstacle', color: 'bg-orange-300' },
+              { id: 2, x: 4, y: 0, w: 2, h: 2, type: 'obstacle', color: 'bg-orange-300' },
+              { id: 3, x: 2, y: 4, w: 2, h: 2, type: 'obstacle', color: 'bg-orange-300' },
+              { id: 4, x: 4, y: 4, w: 2, h: 2, type: 'obstacle', color: 'bg-orange-300' },
+              { id: 5, x: 2, y: 2, w: 1, h: 2, type: 'obstacle', color: 'bg-blue-400' },
+              { id: 6, x: 3, y: 2, w: 1, h: 1, type: 'obstacle', color: 'bg-green-400' },
+              { id: 7, x: 4, y: 2, w: 1, h: 2, type: 'obstacle', color: 'bg-pink-400' },
+            ]
+          }
+        ];
+
+        function MartEscapeGame() {
+          const [currentLevel, setCurrentLevel] = useState(0);
+          const [gameState, setGameState] = useState('intro'); // 'intro' | 'playing' | 'cleared' | 'allClear'
+          const [blocks, setBlocks] = useState([]);
+          const [selectedBlockId, setSelectedBlockId] = useState(null);
+          const [timeElapsed, setTimeElapsed] = useState(0);
+          const [results, setResults] = useState([]);
+          const timerRef = useRef(null);
+
+          // --- 게임 초기화 및 레벨 관리 ---
+
+          const loadLevel = useCallback((levelIndex) => {
+            // 깊은 복사로 초기화
+            const levelData = LEVELS[levelIndex];
+            setBlocks(JSON.parse(JSON.stringify(levelData.blocks)));
+            setTimeElapsed(0);
+            setSelectedBlockId(null);
+            setGameState('playing');
+            
+            // 타이머 시작
+            if (timerRef.current) clearInterval(timerRef.current);
+            timerRef.current = setInterval(() => {
+              setTimeElapsed(prev => prev + 1);
+            }, 1000);
+          }, []);
+
+          const startGame = () => {
+            setResults([]);
+            setCurrentLevel(0);
+            loadLevel(0);
+          };
+
+          const nextLevel = () => {
+            if (currentLevel < LEVELS.length - 1) {
+              setCurrentLevel(prev => prev + 1);
+              loadLevel(currentLevel + 1);
+            } else {
+              setGameState('allClear');
+              if (timerRef.current) clearInterval(timerRef.current);
+            }
+          };
+
+          const retryLevel = () => {
+            loadLevel(currentLevel);
+          };
+
+          const handleClear = () => {
+            if (timerRef.current) clearInterval(timerRef.current);
+            
+            setResults(prev => {
+                // 이미 기록된 스테이지면 업데이트 안함 (중복 방지)
+                if(prev.some(r => r.stage === currentLevel + 1)) return prev;
+                return [...prev, { stage: currentLevel + 1, time: timeElapsed }];
+            });
+
+            setGameState('cleared');
+          };
+          
+          // --- 이동 로직 (핵심) ---
+          const moveBlock = (direction) => {
+            if (selectedBlockId === null || gameState !== 'playing') return;
+
+            setBlocks(prevBlocks => {
+              const targetBlockIndex = prevBlocks.findIndex(b => b.id === selectedBlockId);
+              if (targetBlockIndex === -1) return prevBlocks;
+
+              const block = prevBlocks[targetBlockIndex];
+              let newX = block.x;
+              let newY = block.y;
+              
+              // 플레이어 블록이 아니거나, 1x1이 아닌 블록이 수직/수평 이동을 시도할 때 방향 체크 (Rush Hour 스타일)
+              if (block.w > 1 && (direction === 'up' || direction === 'down')) return prevBlocks; // 가로 블록은 수직 이동 불가
+              if (block.h > 1 && (direction === 'left' || direction === 'right')) return prevBlocks; // 세로 블록은 수평 이동 불가
+              // 1x1 블록은 모든 방향 이동 가능 (카트)
+
+              if (direction === 'up') newY -= 1;
+              if (direction === 'down') newY += 1;
+              if (direction === 'left') newX -= 1;
+              if (direction === 'right') newX += 1;
+
+              // 1. 격자 범위 체크
+              // 플레이어 블록이 출구(x=5)를 넘어가는 경우를 포함하여, 일반적인 out-of-bounds는 막는다.
+              // x=6, y=exitRow인 최종 승리 위치는 허용한다.
+              const isFinalWinningPosition = 
+                  block.type === 'player' && 
+                  newX === GRID_SIZE && // x=6
+                  newY === LEVELS[currentLevel].exitRow;
+
+              if (!isFinalWinningPosition) {
+                if (newX < 0 || newY < 0 || newX + block.w > GRID_SIZE || newY + block.h > GRID_SIZE) {
+                    return prevBlocks; // 격자 밖으로 나가는 무효한 이동
+                }
+              }
+
+              // 2. 다른 블록과의 충돌 체크 (새 위치 기준)
+              const collision = prevBlocks.some(other => {
+                if (other.id === block.id) return false; // 자기 자신 제외
+                
+                // 겹치는지 확인 (AABB 충돌 감지)
+                return (
+                  newX < other.x + other.w &&
+                  newX + block.w > other.x &&
+                  newY < other.y + other.h &&
+                  newY + block.h > other.y
+                );
+              });
+
+              if (collision) return prevBlocks;
+
+              // 3. 이동 적용
+              const newBlocks = [...prevBlocks];
+              const newBlock = { ...block, x: newX, y: newY };
+              newBlocks[targetBlockIndex] = newBlock;
+              
+              // 4. 즉시 승리 체크: 카트가 출구 밖으로 나갔을 때
+              // moveBlock이 호출되었을 때만 (사용자 입력) 이 체크를 수행함
+              // 자동 이동은 useEffect에서 처리
+              if (isFinalWinningPosition) {
+                handleClear();
+              }
+
+              return newBlocks;
+            });
+          };
+
+          // --- 자동 이동 및 승리 처리 useEffect ---
+          // 블록 상태가 변경될 때마다 자동 이동 및 승리 조건을 체크
+          useEffect(() => {
+            if (gameState !== 'playing') return;
+
+            const playerBlock = blocks.find(b => b.id === 0);
+            if (!playerBlock || playerBlock.type !== 'player') return;
+
+            const exitRow = LEVELS[currentLevel].exitRow;
+            const playerW = playerBlock.w; // 1x1이므로 1
+            const finalX = GRID_SIZE - playerW; // 최종 출구 위치 (x=5)
+
+            // A. 최종 출구 위치(x=5)에 도달했는지 확인.
+            // 만약 도달했다면, 플레이어는 다음 프레임에 x=6으로 한 번 더 이동해야 클리어 상태가 된다.
+            if (playerBlock.x === finalX && playerBlock.y === exitRow) {
+                // 이미 최종 위치에 도달했으므로, 여기서 자동 이동(x=5 -> x=6)을 시켜 클리어를 유도한다.
+                setBlocks(prevBlocks => {
+                    const currentBlock = prevBlocks.find(b => b.id === 0);
+                    // 이중 체크: 만약 이미 x=5보다 크다면 (이미 클리어 중), 중단
+                    if (!currentBlock || currentBlock.x > finalX) return prevBlocks;
+
+                    const newBlocks = prevBlocks.map(b => 
+                        b.id === 0 ? { ...b, x: GRID_SIZE } : b // x=6으로 이동시켜 클리어
+                    );
+                    return newBlocks;
+                });
+                return; // 다음 렌더링에서 moveBlock의 즉시 승리 체크(isFinalWinningPosition)가 handleClear를 호출할 것임
+            }
+
+            // B. 자동 전진 조건 확인: 카트의 경로가 완전히 비어있는지
+            const playerFrontX = playerBlock.x + playerW;
+            let isPathClear = true;
+            for (let col = playerFrontX; col < GRID_SIZE; col++) {
+                const collision = blocks.some(other => {
+                    if (other.type === 'player') return false; 
+                    if (
+                        col >= other.x && col < other.x + other.w &&
+                        exitRow >= other.y && exitRow < other.y + other.h
+                    ) {
+                        isPathClear = false;
+                        return true;
+                    }
+                });
+                if (!isPathClear) break;
+            }
+
+            if (isPathClear && playerBlock.x < finalX) {
+                // 경로가 완전히 비었고, 아직 출구 최종 위치(x=5)에 도달하지 않았다면
+                setBlocks(prevBlocks => {
+                    const currentBlock = prevBlocks.find(b => b.id === 0);
+                    if (!currentBlock) return prevBlocks;
+
+                    // 애니메이션 효과를 위해 최종 위치(x=5)로 이동시키고, 다음 틱에서 클리어 처리되도록 함
+                    const newBlocks = prevBlocks.map(b => 
+                        b.id === 0 ? { ...b, x: finalX } : b // x=5 (출구 최종 위치)로 자동 이동
+                    );
+                    return newBlocks;
+                });
+                // 이 상태 변화는 위 A 로직을 통해 클리어로 이어질 것임
+            }
+
+          }, [blocks, gameState, currentLevel, handleClear]);
+
+          // --- 입력 핸들러 ---
+          useEffect(() => {
+            const handleKeyDown = (e) => {
+              if (gameState !== 'playing') return;
+              
+              switch (e.key) {
+                case 'ArrowUp': moveBlock('up'); break;
+                case 'ArrowDown': moveBlock('down'); break;
+                case 'ArrowLeft': moveBlock('left'); break;
+                case 'ArrowRight': moveBlock('right'); break;
+              }
+            };
+
+            window.addEventListener('keydown', handleKeyDown);
+            return () => window.removeEventListener('keydown', handleKeyDown);
+          }, [gameState, selectedBlockId, blocks]); 
+
+          // --- 포맷팅 함수 ---
+          const formatTime = (seconds) => {
+            const m = Math.floor(seconds / 60);
+            const s = seconds % 60;
+            return `${m}:${s.toString().padStart(2, '0')}`;
+          };
+
+          const isFinalLevel = currentLevel === LEVELS.length - 1;
+
+          // --- 렌더링 ---
+          return (
+            <div className="min-h-screen bg-amber-50 font-sans flex flex-col items-center p-4 select-none">
+              
+              {/* 헤더 */}
+              <header className="w-full max-w-2xl flex justify-between items-center mb-4 bg-white p-4 rounded-xl shadow-sm border border-amber-200">
+                <div>
+                    <h1 className="text-xl md:text-2xl font-bold text-amber-800 flex items-center gap-2">
+                        🛒 마트 탈출: 장애물을 옮겨라!
+                    </h1>
+                    <p className="text-sm text-gray-500">4학년 1학기 수학 - 평면도형의 이동(밀기)</p>
+                </div>
+                {gameState === 'playing' && (
+                     <div className="flex flex-col items-end">
+                     <div className="text-lg font-bold text-blue-600">Stage {currentLevel + 1} / 10</div>
+                     <div className="text-sm text-gray-600 flex items-center gap-1">
+                         <Clock size={16} /> {formatTime(timeElapsed)}
+                     </div>
+                   </div>
+                )}
+              </header>
+
+              {/* 게임 영역 */}
+              <main className="w-full max-w-2xl flex flex-col items-center gap-6">
+                
+                {/* 인트로 화면 */}
+                {gameState === 'intro' && (
+                  <div className="bg-white p-8 rounded-2xl shadow-lg text-center max-w-md border-4 border-amber-300">
+                    <h2 className="text-2xl font-bold mb-4 text-amber-700">🛒 마트에 갇혔어요!</h2>
+                    <p className="mb-6 text-gray-700 leading-relaxed text-left">
+                      안녕, 친구들! 장을 보러 왔는데 물건들이 길을 막고 있어서 나갈 수가 없어.<br/><br/>
+                      물건(장애물)들을 <b>밀어서(상, 하, 좌, 우)</b> 길을 만들어줘. 빨간색 카트가 <b>EXIT</b> 표지판까지 갈 수 있게 도와줄래?
+                    </p>
+                    <div className="bg-amber-100 p-4 rounded-lg mb-6 text-sm text-amber-800 text-left">
+                      💡 <b>Tip:</b> 장애물을 클릭하고 방향키나 화면의 화살표를 누르면 움직일 수 있어! 장애물이 모두 치워지면 카트가 자동으로 출구까지 달려나갈 거야!
+                    </div>
+                    <button 
+                      onClick={startGame}
+                      className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xl shadow-md transition-transform active:scale-95 flex items-center justify-center gap-2"
+                    >
+                      <Play fill="currentColor" /> 게임 시작하기
+                    </button>
+                  </div>
+                )}
+
+                {/* 게임 플레이 화면 */}
+                {(gameState === 'playing' || gameState === 'cleared') && (
+                  <div className="relative">
+                    {/* 그리드 보드 */}
+                    <div 
+                        className="relative bg-amber-200 rounded-lg border-8 border-amber-700 shadow-xl overflow-hidden"
+                        style={{ 
+                            width: 'min(90vw, 400px)', 
+                            height: 'min(90vw, 400px)' 
+                        }}
+                    >
+                      {/* 배경 그리드 라인 */}
+                      <div className="absolute inset-0 grid grid-cols-6 grid-rows-6 pointer-events-none">
+                        {Array.from({ length: 36 }).map((_, i) => (
+                          <div key={i} className="border border-amber-700/20" />
+                        ))}
+                      </div>
+
+                      {/* 출구 표시 */}
+                      <div 
+                        className="absolute right-0 flex items-center justify-center bg-green-500/20 text-green-700 font-bold border-l-4 border-dashed border-green-600 animate-pulse"
+                        style={{
+                          top: `${(LEVELS[currentLevel].exitRow / GRID_SIZE) * 100}%`,
+                          height: `${(1 / GRID_SIZE) * 100}%`,
+                          width: '10%'
+                        }}
+                      >
+                        EXIT
+                      </div>
+
+                      {/* 블록 렌더링 */}
+                      {blocks.map((block) => (
+                        <div
+                          key={block.id}
+                          onClick={() => gameState === 'playing' && setSelectedBlockId(block.id)}
+                          className={`absolute transition-all duration-200 cursor-pointer rounded-md shadow-md flex items-center justify-center border-2 
+                            ${block.type === 'player' ? 'z-20' : 'z-10'}
+                            ${selectedBlockId === block.id ? 'ring-4 ring-white border-transparent' : 'border-black/10'}
+                            ${block.color}
+                          `}
+                          style={{
+                            left: `${(block.x / GRID_SIZE) * 100}%`,
+                            top: `${(block.y / GRID_SIZE) * 100}%`,
+                            width: `${(block.w / GRID_SIZE) * 100}%`,
+                            height: `${(block.h / GRID_SIZE) * 100}%`,
+                          }}
+                        >
+                          {block.type === 'player' ? (
+                            <span className="text-2xl drop-shadow-md">🛒</span>
+                          ) : (
+                            <span className="text-xl opacity-50">📦</span>
+                          )}
+                        </div>
+                      ))}
+
+                      {/* 클리어 오버레이 - z-index를 높게 설정하여 확실하게 보이도록 함 */}
+                      {gameState === 'cleared' && (
+                        <div className="absolute inset-0 bg-black/80 z-[100] flex flex-col items-center justify-center text-white animate-fade-in p-4">
+                          <Trophy size={64} className="text-yellow-300 mb-4 animate-bounce" />
+                          <h2 className="text-4xl font-extrabold mb-2 text-yellow-300 drop-shadow-lg">탈출 성공!</h2>
+                          <p className="mb-6 text-lg">기록: {formatTime(timeElapsed)}</p>
+                          
+                          {isFinalLevel ? (
+                              // 마지막 레벨일 때
+                              <div className="text-center">
+                                  <p className="text-xl font-semibold mb-4 text-green-300">🎉 마지막 스테이지 클리어!</p>
+                                  <button 
+                                    onClick={nextLevel} // setGameState('allClear') 호출
+                                    className="px-8 py-4 bg-green-500 hover:bg-green-600 text-white rounded-full font-extrabold text-xl shadow-2xl transition-transform hover:scale-110 active:scale-105"
+                                  >
+                                    결과 확인하기
+                                  </button>
+                              </div>
+                          ) : (
+                              // 다음 레벨이 남아있을 때
+                              <button 
+                                onClick={nextLevel}
+                                className="px-8 py-4 bg-yellow-400 hover:bg-yellow-500 text-gray-900 rounded-full font-extrabold text-xl shadow-2xl transition-transform hover:scale-110 active:scale-105"
+                              >
+                                {currentLevel + 2} 단계로 이동 ➤
+                              </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 컨트롤 패드 (모바일/선택 편의용) */}
+                    <div className="mt-6 grid grid-cols-3 gap-2 w-full max-w-[200px] mx-auto">
+                        <div />
+                        <button 
+                            className="p-4 bg-slate-200 rounded-lg active:bg-slate-300 shadow-sm flex justify-center"
+                            onMouseDown={() => moveBlock('up')}
+                            onTouchStart={(e) => { e.preventDefault(); moveBlock('up'); }}
+                        >
+                            <ArrowUp />
+                        </button>
+                        <div />
+                        
+                        <button 
+                            className="p-4 bg-slate-200 rounded-lg active:bg-slate-300 shadow-sm flex justify-center"
+                            onMouseDown={() => moveBlock('left')}
+                            onTouchStart={(e) => { e.preventDefault(); moveBlock('left'); }}
+                        >
+                            <ArrowLeft />
+                        </button>
+                        <button 
+                            className="p-4 bg-white border-2 border-slate-200 rounded-lg flex justify-center items-center text-xs text-slate-400"
+                            onClick={() => setSelectedBlockId(null)} // 선택 해제
+                        >
+                            선택 해제
+                        </button>
+                        <button 
+                            className="p-4 bg-slate-200 rounded-lg active:bg-slate-300 shadow-sm flex justify-center"
+                            onMouseDown={() => moveBlock('right')}
+                            onTouchStart={(e) => { e.preventDefault(); moveBlock('right'); }}
+                        >
+                            <ArrowRight />
+                        </button>
+
+                        <div />
+                        <button 
+                            className="p-4 bg-slate-200 rounded-lg active:bg-slate-300 shadow-sm flex justify-center"
+                            onMouseDown={() => moveBlock('down')}
+                            onTouchStart={(e) => { e.preventDefault(); moveBlock('down'); }}
+                        >
+                            <ArrowDown />
+                        </button>
+                        <div />
+                    </div>
+
+                    <div className="mt-4 flex gap-4 justify-center">
+                        <button onClick={retryLevel} className="flex items-center gap-1 text-gray-500 hover:text-amber-600 text-sm font-medium px-4 py-2 rounded-lg hover:bg-amber-100 transition-colors">
+                            <RotateCcw size={16} /> 다시 시작
+                        </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 전체 클리어 결과 화면 */}
+                {gameState === 'allClear' && (
+                  <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-lg border-t-8 border-amber-500">
+                    <div className="text-center mb-8">
+                        <div className="inline-block p-4 rounded-full bg-yellow-100 mb-4">
+                            <Trophy size={48} className="text-yellow-500" />
+                        </div>
+                        <h2 className="text-3xl font-bold text-gray-800">모든 스테이지 클리어!</h2>
+                        <p className="text-gray-600 mt-2">정말 대단해요! 도형의 '밀기' 달인이 되었군요!</p>
+                    </div>
+
+                    <div className="space-y-3 mb-8 max-h-60 overflow-y-auto pr-2 custom-scrollbar">
+                        {results.map((result) => (
+                            <div key={result.stage} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border border-gray-100">
+                                <span className="font-bold text-gray-700">Stage {result.stage}</span>
+                                <span className="flex items-center gap-2 text-blue-600 font-mono">
+                                    {result.time <= 10 ? '⚡' : ''} {formatTime(result.time)}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 text-center bg-amber-50 p-4 rounded-xl mb-6">
+                         <div>
+                            <div className="text-sm text-gray-500">총 소요 시간</div>
+                            <div className="text-xl font-bold text-amber-700">
+                                {formatTime(results.reduce((acc, curr) => acc + curr.time, 0))}
+                            </div>
+                         </div>
+                         <div>
+                            <div className="text-sm text-gray-500">클리어한 단계</div>
+                            <div className="text-xl font-bold text-amber-700">10 / 10</div>
+                         </div>
+                    </div>
+
+                    <button 
+                      onClick={startGame}
+                      className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold shadow-md transition-colors flex items-center justify-center gap-2"
+                    >
+                      <RotateCcw size={20} /> 처음부터 다시 하기
+                    </button>
+                  </div>
+                )}
+              </main>
+
+              {/* 푸터 */}
+              <footer className="mt-12 text-center text-gray-400 text-sm">
+                <p>4학년 1학기 수학 - 평면도형의 이동</p>
+                <p>선생님과 함께하는 즐거운 수학 시간</p>
+              </footer>
+
+              <style>{`
+                /* custom-scrollbar styles */
+                .custom-scrollbar::-webkit-scrollbar {
+                  width: 6px;
+                }
+                .custom-scrollbar::-webkit-scrollbar-track {
+                  background: #f1f1f1; 
+                }
+                .custom-scrollbar::-webkit-scrollbar-thumb {
+                  background: #d1d5db; 
+                  border-radius: 10px;
+                }
+                .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+                  background: #9ca3af; 
+                }
+                .animate-fade-in {
+                    animation: fadeIn 0.5s ease-out;
+                }
+                @keyframes fadeIn {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+              `}</style>
+            </div>
+          );
+        }
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<MartEscapeGame />);
+    </script>
+</body>
+</html>
